@@ -6,6 +6,7 @@ import {
   Truck, Box, User as UserIcon, ChevronRight, ChevronLeft 
 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
+import echo from '../echo'; // استيراد إعدادات Echo للاتصال اللحظي
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
@@ -37,10 +38,39 @@ export default function OrdersPage() {
     }
   };
 
+  // جلب الطلبات عند تحميل الصفحة أو تغيير رقم الصفحة
   useEffect(() => {
     fetchOrders(page);
   }, [page]);
 
+  // إضافة الاتصال اللحظي (WebSockets)
+   // الاتصال اللحظي (WebSockets)
+  useEffect(() => {
+    if (!user) return;
+
+    const isAdmin = user.role === 'admin';
+    const channelName = isAdmin ? 'admin-channel' : `user.${user.id}`;
+
+    if (isAdmin) {
+      echo.private(channelName)
+        .listen('.order.created', (event) => {
+          toast.success(event.message || 'يوجد طلب جديد!');
+          fetchOrders(page);
+        })
+        .error((err) => console.error('فشل الاشتراك بقناة المسؤول:', err));
+    } else {
+      echo.private(channelName)
+        .listen('.order.updated', (event) => {
+          toast(event.message || 'تم تحديث حالة طلبك', { icon: 'ℹ️' });
+          fetchOrders(page);
+        })
+        .error((err) => console.error('فشل الاشتراك بقناة الزبون:', err));
+    }
+
+    return () => {
+      echo.leave(channelName);
+    };
+  }, [user, page]);
   const handleStatusChange = async (orderId, newStatus) => {
     try {
       const res = await API.patch(`/api/v1/orders/${orderId}/status`, { status: newStatus });
@@ -112,7 +142,6 @@ export default function OrdersPage() {
                               </span>
                             )}
                           </div>
-                          {/* عرض اسم الزبون وإيميله للأدمن فقط */}
                           {user?.role === 'admin' && order.user && (
                             <div className="flex items-center gap-1 text-xs text-indigo-600 font-semibold mt-0.5">
                               <UserIcon className="w-3.5 h-3.5" />
@@ -130,12 +159,11 @@ export default function OrdersPage() {
                       </div>
                     </div>
 
-                    {/* تفاصيل المنتجات */}
                     <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100 mb-4 space-y-2">
                       {order.items?.map((item) => (
                         <div key={item.id} className="flex justify-between items-center text-xs">
                           <span className="font-semibold text-slate-700">
-                            • {item.product?.name || `منتج #${item.product_id}`}
+                            - {item.product?.name || `منتج #${item.product_id}`}
                           </span>
                           <span className="text-slate-500 font-medium">
                             الكمية: {item.quantity} × ${Number(item.unit_price).toFixed(2)}
@@ -144,7 +172,6 @@ export default function OrdersPage() {
                       ))}
                     </div>
 
-                    {/* لوحة التحكم بالحالة - للأدمن فقط */}
                     {user?.role === 'admin' && (
                       <div className="flex items-center justify-end gap-3 pt-2">
                         <span className="text-xs font-semibold text-slate-500">تعديل الحالة (Admin):</span>
@@ -166,7 +193,6 @@ export default function OrdersPage() {
               })}
             </div>
 
-            {/* أزرار التنقل بين صفحات الطلبات */}
             {lastPage > 1 && (
               <div className="mt-8 flex justify-center items-center gap-4">
                 <button
